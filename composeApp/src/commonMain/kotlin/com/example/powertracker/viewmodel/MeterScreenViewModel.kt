@@ -4,41 +4,29 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.powertracker.auth.supabase
+import com.example.powertracker.data.MeterRepository
+import com.example.powertracker.data.NotLoggedInException
 import com.example.powertracker.models.Meter
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.launch
 
 class MeterScreenViewModel : ViewModel() {
     val meters = mutableStateListOf<Meter>()
-    val isLoading = mutableStateOf(false)
+    val isLoading = mutableStateOf(true)
     val error = mutableStateOf<String?>(null)
-
-    init {
-        loadMeters()
-    }
 
     fun loadMeters() {
         viewModelScope.launch {
             isLoading.value = true
             error.value = null
             try {
-                val userId = supabase.auth.currentUserOrNull()?.id
-                if (userId != null) {
-                    val result = supabase.postgrest.from("meters")
-                        .select {
-                            filter {
-                                eq("user_id", userId)
-                            }
-                        }.decodeList<Meter>()
-                    meters.clear()
-                    meters.addAll(result)
-                } else {
-                    error.value = "User not logged in"
-                }
+                val result = MeterRepository.getMeters()
+                meters.clear()
+                meters.addAll(result)
+            } catch (e: NotLoggedInException) {
+                error.value = "You're logged out. Log in again to see your meters."
             } catch (e: Exception) {
-                error.value = "Failed to load meters: ${e.message}"
+                println("Failed to load meters: ${e.message}")
+                error.value = "Couldn't load your meters. Check your connection."
             } finally {
                 isLoading.value = false
             }

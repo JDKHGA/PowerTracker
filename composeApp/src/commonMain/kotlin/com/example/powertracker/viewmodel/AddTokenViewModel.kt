@@ -3,11 +3,9 @@ package com.example.powertracker.viewmodel
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.powertracker.auth.supabase
+import com.example.powertracker.data.AlreadyAddedException
+import com.example.powertracker.data.MeterRepository
 import com.example.powertracker.models.Meter
-import com.example.powertracker.models.Token
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.launch
 
 class AddTokenViewModel : ViewModel() {
@@ -32,22 +30,12 @@ class AddTokenViewModel : ViewModel() {
             isFetchingMeters.value = true
             error.value = null
             try {
-                val userId = supabase.auth.currentUserOrNull()?.id
-                if (userId != null) {
-                    val result = supabase.postgrest.from("meters")
-                        .select {
-                            filter {
-                                eq("user_id", userId)
-                            }
-                        }
-                        .decodeList<Meter>()
-                    meters.value = result
-                    if (result.isNotEmpty()) {
-                        selectedMeter.value = result.first()
-                    }
-                }
+                val result = MeterRepository.getMeters()
+                meters.value = result
+                selectedMeter.value = result.firstOrNull()
             } catch (e: Exception) {
-                error.value = "Failed to load meters: ${e.message}"
+                println("Failed to load meters: ${e.message}")
+                error.value = "Couldn't load your meters. Check your connection."
             } finally {
                 isFetchingMeters.value = false
             }
@@ -62,12 +50,16 @@ class AddTokenViewModel : ViewModel() {
         val currentMeter = selectedMeter.value
 
         if (code.isBlank() || amt == null || unts == null || date.isBlank() || currentMeter == null) {
-            error.value = "Please fill in all fields correctly"
+            error.value = "Fill in every field. Amount and units must be numbers."
+            return
+        }
+        if (amt < 0 || unts <= 0) {
+            error.value = "Enter the amount you paid and the units you got."
             return
         }
 
         val meterId = currentMeter.id ?: run {
-            error.value = "Selected meter has no ID"
+            error.value = "Choose a different meter and try again."
             return
         }
 
@@ -75,39 +67,13 @@ class AddTokenViewModel : ViewModel() {
             isLoading.value = true
             error.value = null
             try {
-                // 1. Fetch latest meter data to ensure we have the correct current balance
-                val latestMeter = supabase.postgrest.from("meters")
-                    .select {
-                        filter { eq("id", meterId) }
-                    }.decodeSingle<Meter>()
-
-                // 2. Insert the token record
-                val token = Token(
-                    meterId = meterId,
-                    tokenCode = code,
-                    amount = amt,
-                    units = unts,
-                    purchaseDate = date
-                )
-                supabase.postgrest.from("tokens").insert(token)
-
-                // 3. Calculate new balance (Addition)
-                val newBalanceKwh = latestMeter.balanceKwh + unts
-                val newBalanceGhs = latestMeter.balanceGhs + amt
-
-                // 4. Update the meter record
-                supabase.postgrest.from("meters").update(
-                    {
-                        set("balance_kwh", newBalanceKwh)
-                        set("balance_ghs", newBalanceGhs)
-                    }
-                ) {
-                    filter { eq("id", meterId) }
-                }
-
+                MeterRepository.addToken(meterId, code, amt, unts, date)
                 onSuccess()
+            } catch (e: AlreadyAddedException) {
+                error.value = "That token has already been added to this meter."
             } catch (e: Exception) {
-                error.value = "Failed to save token and update balance: ${e.message}"
+                println("Failed to save token: ${e.message}")
+                error.value = "Couldn't save the token. Check your connection and try again."
             } finally {
                 isLoading.value = false
             }

@@ -3,10 +3,9 @@ package com.example.powertracker.viewmodel
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.powertracker.auth.supabase
-import com.example.powertracker.models.Meter
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.postgrest
+import com.example.powertracker.data.AlreadyAddedException
+import com.example.powertracker.data.MeterRepository
+import com.example.powertracker.data.NotLoggedInException
 import kotlinx.coroutines.launch
 
 class AddMeterScreenViewModel : ViewModel() {
@@ -25,7 +24,7 @@ class AddMeterScreenViewModel : ViewModel() {
         val type = selectedMeterType.value
 
         if (name.isBlank() || number.isBlank()) {
-            error.value = "Please fill in all fields"
+            error.value = "Enter a name and a meter number."
             return
         }
 
@@ -33,23 +32,15 @@ class AddMeterScreenViewModel : ViewModel() {
             isLoading.value = true
             error.value = null
             try {
-                val userId = supabase.auth.currentUserOrNull()?.id
-                if (userId == null) {
-                    error.value = "User not logged in"
-                    return@launch
-                }
-
-                val meter = Meter(
-                    userId = userId,
-                    name = name,
-                    meterNumber = number,
-                    type = type
-                )
-
-                supabase.postgrest.from("meters").insert(meter)
+                MeterRepository.addMeter(name, number, type)
                 onSuccess()
+            } catch (e: NotLoggedInException) {
+                error.value = "You're logged out. Log in again to add a meter."
+            } catch (e: AlreadyAddedException) {
+                error.value = "That meter number has already been added."
             } catch (e: Exception) {
-                error.value = "Failed to save meter: ${e.message}"
+                println("Failed to save meter: ${e.message}")
+                error.value = "Couldn't save the meter. Check your connection and try again."
             } finally {
                 isLoading.value = false
             }

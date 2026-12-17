@@ -17,6 +17,22 @@ abstract class GenerateConfigTask : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.OutputDirectory
     abstract val outputDir: org.gradle.api.file.DirectoryProperty
 
+    @get:org.gradle.api.tasks.Input
+    @get:org.gradle.api.tasks.Optional
+    abstract val supabaseUrlFromEnv: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    @get:org.gradle.api.tasks.Optional
+    abstract val supabaseKeyFromEnv: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    @get:org.gradle.api.tasks.Optional
+    abstract val supabaseUrlFromGradle: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    @get:org.gradle.api.tasks.Optional
+    abstract val supabaseKeyFromGradle: org.gradle.api.provider.Property<String>
+
     @TaskAction
     fun generate() {
         val props = Properties()
@@ -25,13 +41,13 @@ abstract class GenerateConfigTask : org.gradle.api.DefaultTask() {
             props.load(localFile.inputStream())
         }
 
-        val supabaseUrl = System.getenv("SUPABASE_URL")
+        val supabaseUrl = supabaseUrlFromEnv.orNull?.takeIf { it.isNotBlank() }
             ?: props.getProperty("supabase.url")
-            ?: project.findProperty("SUPABASE_URL")?.toString()
+            ?: supabaseUrlFromGradle.orNull
             ?: ""
-        val supabaseKey = System.getenv("SUPABASE_ANON_KEY")
+        val supabaseKey = supabaseKeyFromEnv.orNull?.takeIf { it.isNotBlank() }
             ?: props.getProperty("supabase.key")
-            ?: project.findProperty("SUPABASE_ANON_KEY")?.toString()
+            ?: supabaseKeyFromGradle.orNull
             ?: ""
 
         val configFile = outputDir.get().file("com/example/powertracker/SupabaseConfig.kt").asFile
@@ -54,6 +70,10 @@ val generateConfig = tasks.register<GenerateConfigTask>("generateConfig") {
     if (localFile.exists()) {
         localProperties.set(localFile)
     }
+    supabaseUrlFromEnv.set(providers.environmentVariable("SUPABASE_URL"))
+    supabaseKeyFromEnv.set(providers.environmentVariable("SUPABASE_ANON_KEY"))
+    supabaseUrlFromGradle.set(providers.gradleProperty("SUPABASE_URL"))
+    supabaseKeyFromGradle.set(providers.gradleProperty("SUPABASE_ANON_KEY"))
     outputDir.set(layout.buildDirectory.dir("generated/powertracker/commonMain/kotlin"))
 }
 

@@ -1,39 +1,57 @@
 package com.example.powertracker.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.example.powertracker.AppSettings
 import com.example.powertracker.ShareData
-import com.example.powertracker.cards.settingsscreen.*
-import com.example.powertracker.elements.TopBar.TopBar.TopBar
-import com.example.powertracker.elements.dialogs.ConfirmationDialog
+import com.example.powertracker.ui.components.ConfirmationDialog
 import com.example.powertracker.getNotificationService
+import com.example.powertracker.ui.components.Group
+import com.example.powertracker.ui.components.GroupDivider
+import com.example.powertracker.ui.components.GroupRow
+import com.example.powertracker.ui.components.ScreenHeader
+import com.example.powertracker.ui.components.ScreenMargin
+import com.example.powertracker.ui.components.SectionTitle
+import com.example.powertracker.ui.theme.tabular
 import com.example.powertracker.viewmodel.SettingsScreenViewModel
-import org.jetbrains.compose.ui.tooling.preview.Preview
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-@Preview
-fun SettingsScreen(navController: NavController? = null, onLogout: () -> Unit = {}) {
+fun SettingsScreen(navController: NavController, onLogout: () -> Unit) {
     val viewModel: SettingsScreenViewModel = viewModel { SettingsScreenViewModel() }
     val snackbarHostState = remember { SnackbarHostState() }
     val notificationService = getNotificationService()
@@ -45,170 +63,271 @@ fun SettingsScreen(navController: NavController? = null, onLogout: () -> Unit = 
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopBar(
-                text = "Settings",
-                onBack = {
-                    navController?.popBackStack()
-                },
-                icon = Icons.AutoMirrored.Filled.ArrowBack
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    AccountCard(email = viewModel.userEmail.value)
-                }
-                item {
-                    NotificationCard(
-                        isChecked = viewModel.notificationsEnabled.value,
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                notificationService.requestPermission { granted ->
-                                    if (granted) {
-                                        viewModel.toggleNotifications(true)
-                                        notificationService.getPushToken { token ->
-                                            viewModel.updateDeviceToken(token)
-                                        }
-                                    } else {
-                                        viewModel.errorMessage.value = "Notification permission denied"
-                                    }
-                                }
-                            } else {
-                                viewModel.toggleNotifications(false)
-                            }
+    SettingsContent(
+        email = viewModel.userEmail.value,
+        notificationsEnabled = viewModel.notificationsEnabled.value,
+        onNotificationsChange = { enabled ->
+            if (enabled) {
+                notificationService.requestPermission { granted ->
+                    if (granted) {
+                        viewModel.toggleNotifications(true)
+                        notificationService.getPushToken { token ->
+                            viewModel.updateDeviceToken(token)
                         }
-                    )
-                }
-                item {
-                    AlertThresholdCard(
-                        sliderPosition = viewModel.alertThreshold.value,
-                        onSliderChange = { viewModel.updateAlertThreshold(it) }
-                    )
-                }
-                item {
-                    ThemeCard(
-                        title = "Dark Mode",
-                        subtitle = "Use dark theme",
-                        icon = Icons.Outlined.DarkMode,
-                        isChecked = viewModel.darkModeEnabled.value,
-                        onCheckedChange = { viewModel.toggleDarkMode(it) }
-                    )
-                }
-                item {
-                    ThemeCard(
-                        title = "Backup & Sync",
-                        subtitle = viewModel.lastSyncTime.value?.let { "Last synced: $it" } ?: "Sync data with Supabase Cloud",
-                        icon = Icons.Outlined.CloudSync,
-                        isChecked = viewModel.backupEnabled.value,
-                        onCheckedChange = { viewModel.toggleBackup(it) }
-                    )
-                }
-                item {
-                    AppInfoCard(
-                        version = viewModel.appVersion,
-                        build = viewModel.appBuild,
-                        developer = viewModel.developer
-                    )
-                }
-                item {
-                    ActionsCard(
-                        onLogoutRequest = { viewModel.showLogoutDialog.value = true },
-                        onClearDataRequest = { viewModel.showClearDataDialog.value = true },
-                        onExportData = { viewModel.exportData() },
-                        onPrivacyPolicyRequest = { viewModel.showPrivacyPolicy.value = true },
-                        onTermsOfServiceRequest = { viewModel.showTermsOfService.value = true }
-                    )
-                }
-            }
-
-            if (viewModel.isExporting.value) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-        }
-
-        // --- Data Export Logic ---
-        viewModel.exportedData.value?.let { data ->
-            ShareData(data = data) {
-                viewModel.exportedData.value = null
-            }
-        }
-
-        // --- Dialogs ---
-
-        if (viewModel.showLogoutDialog.value) {
-            ConfirmationDialog(
-                title = "Confirm Logout",
-                message = "Are you sure you want to sign out of your account?",
-                confirmText = "Logout",
-                onConfirm = {
-                    viewModel.showLogoutDialog.value = false
-                    viewModel.logout {
-                        onLogout()
+                    } else {
+                        viewModel.errorMessage.value =
+                            "Notifications are blocked. Allow them in your phone's settings."
                     }
-                },
-                onDismiss = { viewModel.showLogoutDialog.value = false }
-            )
-        }
+                }
+            } else {
+                viewModel.toggleNotifications(false)
+            }
+        },
+        alertThreshold = viewModel.alertThreshold.value,
+        onAlertThresholdChange = viewModel::updateAlertThreshold,
+        darkMode = viewModel.darkModeEnabled.value,
+        onDarkModeChange = viewModel::toggleDarkMode,
+        backupEnabled = viewModel.backupEnabled.value,
+        onBackupChange = viewModel::toggleBackup,
+        lastSyncTime = viewModel.lastSyncTime.value,
+        isExporting = viewModel.isExporting.value,
+        onExport = viewModel::exportData,
+        onClearData = { viewModel.showClearDataDialog.value = true },
+        onPrivacyPolicy = { viewModel.showPrivacyPolicy.value = true },
+        onTerms = { viewModel.showTermsOfService.value = true },
+        version = "${viewModel.appVersion} (${viewModel.appBuild})",
+        developer = viewModel.developer,
+        onLogout = { viewModel.showLogoutDialog.value = true },
+        onBack = { navController.popBackStack() },
+        snackbarHostState = snackbarHostState
+    )
 
-        if (viewModel.showClearDataDialog.value) {
-            ConfirmationDialog(
-                title = "Clear All Data",
-                message = "This will permanently delete all your usage logs and token history. This action cannot be undone.",
-                confirmText = "Delete Everything",
-                confirmColor = Color.Red,
-                onConfirm = {
-                    viewModel.clearAllData()
-                },
-                onDismiss = { viewModel.showClearDataDialog.value = false }
-            )
+    viewModel.exportedData.value?.let { data ->
+        ShareData(data = data) {
+            viewModel.exportedData.value = null
         }
+    }
 
-        if (viewModel.showPrivacyPolicy.value) {
-            LegalDialog(
-                title = "Privacy Policy",
-                content = privacyPolicyText,
-                onDismiss = { viewModel.showPrivacyPolicy.value = false }
-            )
-        }
+    if (viewModel.showLogoutDialog.value) {
+        ConfirmationDialog(
+            title = "Log out?",
+            message = "Your meters and tokens stay saved to your account.",
+            confirmText = "Log out",
+            onConfirm = {
+                viewModel.showLogoutDialog.value = false
+                viewModel.logout(onLogout)
+            },
+            onDismiss = { viewModel.showLogoutDialog.value = false }
+        )
+    }
 
-        if (viewModel.showTermsOfService.value) {
-            LegalDialog(
-                title = "Terms of Service",
-                content = termsOfServiceText,
-                onDismiss = { viewModel.showTermsOfService.value = false }
-            )
+    if (viewModel.showClearDataDialog.value) {
+        ConfirmationDialog(
+            title = "Delete all data?",
+            message = "This deletes your meters, tokens and usage history for good. You can't undo it.",
+            confirmText = "Delete all data",
+            isDestructive = true,
+            onConfirm = { viewModel.clearAllData() },
+            onDismiss = { viewModel.showClearDataDialog.value = false }
+        )
+    }
+
+    if (viewModel.showPrivacyPolicy.value) {
+        LegalDialog(
+            title = "Privacy policy",
+            content = privacyPolicyText,
+            onDismiss = { viewModel.showPrivacyPolicy.value = false }
+        )
+    }
+
+    if (viewModel.showTermsOfService.value) {
+        LegalDialog(
+            title = "Terms of service",
+            content = termsOfServiceText,
+            onDismiss = { viewModel.showTermsOfService.value = false }
+        )
+    }
+}
+
+@Composable
+internal fun SettingsContent(
+    email: String,
+    notificationsEnabled: Boolean,
+    onNotificationsChange: (Boolean) -> Unit,
+    alertThreshold: Float,
+    onAlertThresholdChange: (Float) -> Unit,
+    darkMode: Boolean,
+    onDarkModeChange: (Boolean) -> Unit,
+    backupEnabled: Boolean,
+    onBackupChange: (Boolean) -> Unit,
+    lastSyncTime: String?,
+    isExporting: Boolean,
+    onExport: () -> Unit,
+    onClearData: () -> Unit,
+    onPrivacyPolicy: () -> Unit,
+    onTerms: () -> Unit,
+    version: String,
+    developer: String,
+    onLogout: () -> Unit,
+    onBack: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
+    Scaffold(
+        topBar = { ScreenHeader("Settings", onBack = onBack) },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(horizontal = ScreenMargin)
+                .padding(top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp)
+        ) {
+            Section("Alerts") {
+                SwitchRow(
+                    title = "Low balance alerts",
+                    subtitle = "When your power is running out",
+                    checked = notificationsEnabled,
+                    onCheckedChange = onNotificationsChange
+                )
+                GroupDivider()
+                ThresholdRow(alertThreshold, onAlertThresholdChange)
+            }
+
+            Section("Appearance") {
+                SwitchRow(title = "Dark mode", checked = darkMode, onCheckedChange = onDarkModeChange)
+            }
+
+            Section("Your data") {
+                SwitchRow(
+                    title = "Backup and sync",
+                    subtitle = lastSyncTime?.let { "Last synced at $it" } ?: "Not synced yet",
+                    checked = backupEnabled,
+                    onCheckedChange = onBackupChange
+                )
+                GroupDivider()
+                GroupRow(
+                    title = "Export data",
+                    subtitle = "Save tokens and usage as a spreadsheet",
+                    onClick = onExport
+                ) {
+                    if (isExporting) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                }
+                GroupDivider()
+                GroupRow(
+                    title = "Delete all data",
+                    titleColor = MaterialTheme.colorScheme.error,
+                    onClick = onClearData
+                )
+            }
+
+            Section("About") {
+                GroupRow(title = "Privacy policy", onClick = onPrivacyPolicy)
+                GroupDivider()
+                GroupRow(title = "Terms of service", onClick = onTerms)
+                GroupDivider()
+                InfoRow("Version", version)
+                GroupDivider()
+                InfoRow("Developer", developer)
+            }
+
+            Section("Account") {
+                GroupRow(title = email, subtitle = "Logged in")
+                GroupDivider()
+                GroupRow(
+                    title = "Log out",
+                    titleColor = MaterialTheme.colorScheme.primary,
+                    onClick = onLogout
+                )
+            }
         }
     }
 }
 
 @Composable
-fun LegalDialog(title: String, content: String, onDismiss: () -> Unit) {
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        SectionTitle(title, Modifier.padding(bottom = 10.dp))
+        Group(content = content)
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+) {
+    GroupRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.toggleable(
+            value = checked,
+            role = Role.Switch,
+            onValueChange = onCheckedChange
+        )
+    ) {
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun ThresholdRow(threshold: Float, onThresholdChange: (Float) -> Unit) {
+    // Follows the finger locally and saves once on release, since every save is a network call.
+    var position by remember(threshold) { mutableStateOf(threshold) }
+
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Alert me below", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "${position.roundToInt()} kWh",
+                style = MaterialTheme.typography.titleMedium.tabular
+            )
+        }
+        Slider(
+            value = position,
+            onValueChange = { position = it },
+            onValueChangeFinished = { onThresholdChange(position) },
+            valueRange = 0f..50f,
+            steps = 49,
+            colors = SliderDefaults.colors(
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+                inactiveTrackColor = MaterialTheme.colorScheme.primaryContainer
+            ),
+            modifier = Modifier.semantics { contentDescription = "Alert threshold in kilowatt hours" }
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    GroupRow(title = label) {
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun LegalDialog(title: String, content: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier
                     .heightIn(max = 400.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(content, fontSize = 14.sp)
+                Text(content, style = MaterialTheme.typography.bodyMedium)
             }
         },
         confirmButton = {

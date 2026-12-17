@@ -5,46 +5,31 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.powertracker.auth.supabase
-import com.example.powertracker.models.Meter
+import com.example.powertracker.data.MeterRepository
 import com.example.powertracker.models.Token
 import com.example.powertracker.models.UsageLog
-import io.github.jan.supabase.functions.functions
-import io.github.jan.supabase.postgrest.postgrest
-import io.github.jan.supabase.postgrest.query.Order
-import io.ktor.client.call.body
-import io.ktor.client.plugins.timeout
-import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 import kotlin.time.ExperimentalTime
 
-@Serializable
-data class AIInsightRequest(
-    val meterId: String,
-    val balanceKwh: Double
-)
-
-@Serializable
-data class AIInsightResponse(
-    val forecastDate: String,
-    val peakUsageDescription: String,
-    val suggestions: List<String>
-)
+/** @param kwh null when nothing was logged that day */
+data class DailyUsage(val date: LocalDate, val kwh: Float?)
 
 @OptIn(ExperimentalTime::class)
 class InsightsScreenViewModel: ViewModel() {
 
-    var isLoading = mutableStateOf(false)
+    private var loadJob: Job? = null
+
+    var isLoading = mutableStateOf(true)
         private set
 
     var avgSpending = mutableStateOf("Calculating...")
@@ -67,48 +52,37 @@ class InsightsScreenViewModel: ViewModel() {
     val recommendations = mutableStateListOf<String>()
     
     // Data for the 30-day trend graph
-    val trendData = mutableStateListOf<Pair<Int, Float>>()
+    val trendData = mutableStateListOf<DailyUsage>()
 
     @OptIn(ExperimentalTime::class)
     fun loadInsights(meterId: String) {
-        viewModelScope.launch {
+        // Switching meters mid-load would otherwise mix two meters' results
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             isLoading.value = true
+            aiForecast.value = "Analyzing your consumption patterns..."
+            recommendations.clear()
             try {
-                // Fetch meter details to get the current balance
-                val meter = supabase.postgrest.from("meters")
-                    .select {
-                        filter { eq("id", meterId) }
-                    }.decodeSingle<Meter>()
-
                 val now = Instant.fromEpochMilliseconds(getCurrentEpochMillis())
                 val thirtyDaysAgo = now.minus(30, DateTimeUnit.DAY, TimeZone.currentSystemDefault())
-                
-                val logs = supabase.postgrest.from("usage_logs")
-                    .select {
-                        filter {
-                            eq("meter_id", meterId)
-                            gte("logged_at", thirtyDaysAgo.toString())
-                        }
-                        order("logged_at", Order.ASCENDING)
-                        limit(500) 
-                    }.decodeList<UsageLog>()
 
-                val tokens = supabase.postgrest.from("tokens")
-                    .select {
-                        filter {
-                            eq("meter_id", meterId)
-                            gte("purchase_date", thirtyDaysAgo.toString())
-                        }
-                    }.decodeList<Token>()
+                val logs = MeterRepository.getHourlyUsage(meterId, since = thirtyDaysAgo.toString())
+                val tokens = MeterRepository.getTokens(
+                    meterId,
+                    since = thirtyDaysAgo.toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+                )
 
                 calculateLocalStats(logs, tokens)
+                // Show the numbers now; the AI forecast can take up to a minute
+                isLoading.value = false
 
-                // Pass the actual balance to the AI for accuracy
-                fetchAIAnalysis(meterId, meter.balanceKwh)
+                fetchAIAnalysis(meterId)
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                aiForecast.value = "Error loading insights: ${e.message}"
-            } finally {
+                println("Failed to load insights: ${e.message}")
+                aiForecast.value = "Couldn't load insights. Check your connection."
                 isLoading.value = false
             }
         }
@@ -145,7 +119,7 @@ class InsightsScreenViewModel: ViewModel() {
         val peakHour = hourGroups.maxByOrNull { it.value.sumOf { log -> log.usageKwh } }?.key
         peakUsageTime.value = if (peakHour != null) {
             val endHour = (peakHour + 1) % 24
-            "$peakHour:00 - $endHour:00"
+            "$peakHour:00 to $endHour:00"
         } else "N/A"
 
         // --- Weekend vs Weekday ---
@@ -166,20 +140,18 @@ class InsightsScreenViewModel: ViewModel() {
         } else 0
 
         weekendVsWeekday.value = when {
-            diff > 5 -> "+$diff% higher"
-            diff < -5 -> "${diff.coerceAtLeast(-100)}% lower"
-            else -> "Consistent"
+            diff > 5 -> "$diff% higher"
+            diff < -5 -> "${-diff.coerceAtLeast(-100)}% lower"
+            else -> "About the same"
         }
 
         // --- Graph Data (30-Day Trend) ---
         val dailyGroups = logs.groupBy { it.loggedAt?.take(10) }
-        val trendPoints = mutableListOf<Pair<Int, Float>>()
-        
-        // Sort keys to get chronological order
-        val sortedDays = dailyGroups.keys.filterNotNull().sorted()
-        sortedDays.forEachIndexed { index, day ->
-            val dailySum = dailyGroups[day]?.sumOf { it.usageKwh } ?: 0.0
-            trendPoints.add(Pair(index + 1, dailySum.toFloat()))
+        val today = Instant.fromEpochMilliseconds(getCurrentEpochMillis())
+            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val trendPoints = (29 downTo 0).map { daysAgo ->
+            val date = today.minus(daysAgo, DateTimeUnit.DAY)
+            DailyUsage(date, dailyGroups[date.toString()]?.sumOf { it.usageKwh }?.toFloat())
         }
         
         trendData.clear()
@@ -191,25 +163,18 @@ class InsightsScreenViewModel: ViewModel() {
         }
     }
 
-    private suspend fun fetchAIAnalysis(meterId: String, balanceKwh: Double) {
+    private suspend fun fetchAIAnalysis(meterId: String) {
         try {
-            val response = supabase.functions.invoke(
-                "get-ai-insights"
-            ) {
-                contentType(ContentType.Application.Json)
-                timeout {
-                    requestTimeoutMillis = 60000L
-                }
-                setBody(AIInsightRequest(meterId = meterId, balanceKwh = balanceKwh))
-            }
-
-            val aiData = response.body<AIInsightResponse>()
+            val aiData = MeterRepository.getInsights(meterId)
             aiForecast.value = aiData.forecastDate
             
             recommendations.addAll(aiData.suggestions)
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            aiForecast.value = "AI Analysis Error: ${e.message}"
+            println("AI analysis failed: ${e.message}")
+            aiForecast.value = "The forecast isn't available right now. Your usage figures are still up to date."
         }
     }
 }

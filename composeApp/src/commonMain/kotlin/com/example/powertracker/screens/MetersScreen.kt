@@ -3,97 +3,100 @@ package com.example.powertracker.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.ElectricMeter
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.example.powertracker.card.MeterItemCard
-import com.example.powertracker.elements.TopBar.TopBar.TopBar
-import com.example.powertracker.ui.theme.Indigo
+import com.example.powertracker.models.Meter
+import com.example.powertracker.navigation.Routes
+import com.example.powertracker.ui.components.AddButton
+import com.example.powertracker.ui.components.EmptyState
+import com.example.powertracker.ui.components.ErrorMessage
+import com.example.powertracker.ui.components.Group
+import com.example.powertracker.ui.components.ScreenHeader
+import com.example.powertracker.ui.components.ScreenMargin
+import com.example.powertracker.ui.components.formatDate
+import com.example.powertracker.ui.components.formatGhs
+import com.example.powertracker.ui.components.formatKwh
+import com.example.powertracker.ui.components.parseIsoDate
+import com.example.powertracker.ui.theme.tabular
 import com.example.powertracker.viewmodel.MeterScreenViewModel
-import org.jetbrains.compose.ui.tooling.preview.Preview
+
+@Composable
+fun MetersScreen(navController: NavController) {
+    val viewModel: MeterScreenViewModel = viewModel { MeterScreenViewModel() }
+
+    // Runs again on return from "Add meter", so the new meter shows up.
+    LaunchedEffect(Unit) { viewModel.loadMeters() }
+
+    MetersContent(
+        meters = viewModel.meters,
+        isLoading = viewModel.isLoading.value,
+        error = viewModel.error.value,
+        onRefresh = viewModel::loadMeters,
+        onAddMeter = { navController.navigate(Routes.ADD_METER) }
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-@Preview
-fun MetersScreen(navController: NavController? = null) {
-    val viewModel: MeterScreenViewModel = viewModel { MeterScreenViewModel() }
-    
+internal fun MetersContent(
+    meters: List<Meter>,
+    isLoading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onAddMeter: () -> Unit,
+) {
     Scaffold(
-        topBar = {
-            TopBar(
-                text = "My Meters",
-                onBack = {
-                    navController?.popBackStack()
-                },
-                icon = Icons.AutoMirrored.Filled.ArrowBack
-            )
-        },
+        topBar = { ScreenHeader("Meters") },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    navController?.navigate("addMeter")
-                },
-                containerColor = Indigo,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add New Meter")
-            }
+            if (meters.isNotEmpty()) AddButton("Add meter", onAddMeter)
         }
-    ) { paddingValues ->
+    ) { padding ->
         PullToRefreshBox(
-            isRefreshing = viewModel.isLoading.value,
-            onRefresh = { viewModel.loadMeters() },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+            isRefreshing = isLoading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding)
         ) {
-            if (viewModel.meters.isEmpty() && !viewModel.isLoading.value) {
-                EmptyMetersState(onAddClick = { navController?.navigate("addMeter") })
+            if (meters.isEmpty() && !isLoading && error == null) {
+                EmptyState(
+                    icon = Icons.Outlined.ElectricMeter,
+                    title = "No meters yet",
+                    message = "Add the meter you buy power for. You'll find its number on the meter itself or on an old receipt.",
+                    actionText = "Add meter",
+                    onAction = onAddMeter
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    // Leaves room to scroll the last row clear of the add button.
+                    contentPadding = PaddingValues(
+                        start = ScreenMargin, end = ScreenMargin, top = 4.dp, bottom = 96.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(viewModel.meters) { meter ->
-                        MeterItemCard(
-                            meterName = meter.name,
-                            meterNumber = meter.meterNumber,
-                            meterType = meter.type,
-                            lastUpdated = "Added on ${meter.createdAt?.take(10) ?: "N/A"}",
-                            isActive = true
-                        )
+                    if (error != null) {
+                        item { ErrorMessage(error, onRetry = onRefresh) }
                     }
+                    items(meters) { MeterItem(it) }
                 }
             }
         }
@@ -101,44 +104,46 @@ fun MetersScreen(navController: NavController? = null) {
 }
 
 @Composable
-private fun EmptyMetersState(onAddClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.ElectricMeter,
-            contentDescription = null,
-            modifier = Modifier.size(100.dp),
-            tint = Indigo.copy(alpha = 0.5f)
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Text(
-            text = "No Meters Found",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color.DarkGray
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Welcome to PowerTracker! Add your first meter to start tracking your energy consumption and credit history.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.Gray,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(32.dp))
-        Button(
-            onClick = onAddClick,
-            colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.size(8.dp))
-            Text("Add Your First Meter")
+private fun MeterItem(meter: Meter) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Group {
+        Column(Modifier.padding(16.dp)) {
+            Text(meter.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                meter.meterNumber,
+                style = MaterialTheme.typography.bodyMedium.tabular,
+                color = muted
+            )
+            Spacer(Modifier.height(16.dp))
+            // Wraps instead of colliding when the text size is turned up.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.Bottom
+            ) {
+                Column(Modifier.padding(end = 16.dp)) {
+                    Text(
+                        formatKwh(meter.balanceKwh),
+                        style = MaterialTheme.typography.headlineSmall.tabular
+                    )
+                    Text(
+                        "Worth ${formatGhs(meter.balanceGhs)}",
+                        style = MaterialTheme.typography.bodySmall.tabular,
+                        color = muted
+                    )
+                }
+                Column {
+                    Text(meter.type, style = MaterialTheme.typography.bodySmall, color = muted)
+                    parseIsoDate(meter.createdAt)?.let {
+                        Text(
+                            "Added ${formatDate(it)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted
+                        )
+                    }
+                }
+            }
         }
     }
 }

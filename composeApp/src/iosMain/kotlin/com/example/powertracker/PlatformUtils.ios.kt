@@ -11,6 +11,7 @@ import platform.Foundation.writeToURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.popoverPresentationController
 import platform.UserNotifications.UNUserNotificationCenter
 import platform.UserNotifications.UNNotificationRequest
@@ -67,6 +68,17 @@ actual fun ShareData(data: String, onFinished: () -> Unit) {
 }
 
 actual fun getPlatformName(): String = "iOS"
+
+@Composable
+actual fun SystemBarsStyle(darkTheme: Boolean, darkStatusBar: Boolean) {
+    LaunchedEffect(darkStatusBar) {
+        UIApplication.sharedApplication.keyWindow?.overrideUserInterfaceStyle = if (darkStatusBar) {
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        } else {
+            UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        }
+    }
+}
 
 class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegateProtocol {
     override fun userNotificationCenter(

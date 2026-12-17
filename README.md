@@ -25,7 +25,7 @@ A short video demonstrating the app's features can be found here:
 
 ## How to Run the App
 
-This project connects to a live Supabase backend for the database, user authentication, and AI features. No special setup is required.
+This project connects to a live Supabase backend for the database, user authentication, and AI features. No special setup is required. To use your own Supabase project instead, set `supabase.url` and `supabase.key` (the publishable key) in `local.properties`.
 
 1.  **Clone the Repository:**
     ```bash
@@ -49,7 +49,8 @@ This project connects to a live Supabase backend for the database, user authenti
 
 - The app is backed by a **Supabase** project, which handles the database, authentication, and the AI serverless function.
 - The AI feature securely calls the Gemini API via a Supabase Edge Function. The API key is stored as a secret in the Supabase project and is never exposed to the client.
-- The complete database structure can be reivewed in the `supabase/schema.sql` file.
+- The complete database structure can be reviewed in `supabase/migrations`.
+- All database access in the app goes through the repositories in `shared/src/commonMain/kotlin/com/example/powertracker/data`.
 
 ## License
 

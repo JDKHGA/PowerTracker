@@ -60,9 +60,6 @@ kotlin {
             implementation(libs.ktor.serializationJson)
             implementation(libs.kotlinx.datetime)
 
-            // Koala Plot
-            implementation(libs.koalaplot.core)
-
             // Settings Persistence
             implementation(libs.multiplatformSettings.noArgs)
         }

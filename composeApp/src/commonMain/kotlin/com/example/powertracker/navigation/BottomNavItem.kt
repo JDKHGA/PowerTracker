@@ -1,53 +1,42 @@
 package com.example.powertracker.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ShowChart
-import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ElectricMeter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ElectricMeter
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ShowChart
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.example.powertracker.navigation.BottomNavItem.Home.label
 
-sealed class BottomNavItem(
+object Routes {
+    const val LOGIN = "login"
+    const val REGISTER = "register"
+    const val MAIN = "main"
+
+    const val HOME = "home"
+    const val INSIGHTS = "insights"
+    const val TOKENS = "history"
+    const val METERS = "meters"
+
+    const val SETTINGS = "settings"
+    const val ADD_TOKEN = "addToken"
+    const val ADD_METER = "addMeter"
+}
+
+enum class BottomNavItem(
     val route: String,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
 ) {
-    object Home : BottomNavItem(
-        route = "home",
-        label = "Home",
-        icon = Icons.Outlined.Home
-    )
-
-    object Meters : BottomNavItem(
-        route = "meters",
-        label = "Meters",
-        icon = Icons.Outlined.Speed
-
-    )
-
-    object History : BottomNavItem(
-        route = "history",
-        label = "History",
-        icon = Icons.Outlined.History
-
-    )
-
-    object Insights : BottomNavItem(
-        route = "insights",
-        label = "Insights",
-        icon = Icons.Outlined.Insights
-    )
-
-    object Settings : BottomNavItem(
-        route = "settings",
-        label = "Settings",
-        icon = Icons.Outlined.Settings
-    )
-
+    Home(Routes.HOME, "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    Insights(Routes.INSIGHTS, "Insights", Icons.Outlined.BarChart, Icons.Filled.BarChart),
+    Tokens(
+        Routes.TOKENS, "Tokens",
+        Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong
+    ),
+    Meters(Routes.METERS, "Meters", Icons.Outlined.ElectricMeter, Icons.Filled.ElectricMeter),
 }

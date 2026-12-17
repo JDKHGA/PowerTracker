@@ -8,8 +8,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +60,24 @@ actual fun ShareData(data: String, onFinished: () -> Unit) {
 }
 
 actual fun getPlatformName(): String = "Android"
+
+@Composable
+actual fun SystemBarsStyle(darkTheme: Boolean, darkStatusBar: Boolean) {
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    LaunchedEffect(activity, darkTheme, darkStatusBar) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = barStyle(darkStatusBar),
+            navigationBarStyle = barStyle(darkTheme)
+        )
+    }
+}
+
+private fun barStyle(dark: Boolean): SystemBarStyle = if (dark) {
+    SystemBarStyle.dark(Color.TRANSPARENT)
+} else {
+    // The second color is a scrim for old Android versions that can't draw dark icons.
+    SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1b, 0x1b, 0x1b))
+}
 
 class AndroidNotificationService(private val context: Context) : NotificationService {
     private val channelId = "power_tracker_alerts"

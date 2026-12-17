@@ -1,103 +1,85 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from "npm:@supabase/supabase-js@2"
 
-serve(async (req) => {
+const MODEL_ID = "gemini-3-flash-preview"
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+
+Deno.serve(async (req) => {
   try {
-    // 1. Extract meterId and balanceKwh from the request body
-    const { meterId, balanceKwh } = await req.json()
-
+    // Runs as the caller, so row level security only returns their own meters and usage
     const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_ANON_KEY")!,
+      { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } },
     )
 
-    // 2. Fetch usage logs for the last 7 days to summarize
-    const sevenDaysAgo = new Date()
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
-    
-    const { data: rawLogs } = await supabase
-      .from('usage_logs')
-      .select('usage_kwh, logged_at')
-      .eq('meter_id', meterId)
-      .gte('logged_at', sevenDaysAgo.toISOString())
-      .order('logged_at', { ascending: true })
+    const { meterId } = await req.json()
 
-    // Summarize logs by day
-    const dailySummaries: Record<string, number> = {}
-    rawLogs?.forEach(log => {
-      const date = log.logged_at.split('T')[0]
-      dailySummaries[date] = (dailySummaries[date] || 0) + log.usage_kwh
-    })
-    
-    const summarizedLogs = Object.entries(dailySummaries).map(([date, totalUsage]) => ({
+    const { data: meter, error: meterError } = await supabase
+      .from("meters")
+      .select("balance_kwh")
+      .eq("id", meterId)
+      .maybeSingle()
+    if (meterError) throw meterError
+    if (!meter) return json({ error: "Meter not found" }, 404)
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    const { data: usage, error: usageError } = await supabase
+      .from("usage_hourly")
+      .select("usage_kwh, logged_at")
+      .eq("meter_id", meterId)
+      .gte("logged_at", sevenDaysAgo.toISOString())
+      .order("logged_at")
+    if (usageError) throw usageError
+
+    const totals: Record<string, number> = {}
+    for (const hour of usage) {
+      const date = hour.logged_at.split("T")[0]
+      totals[date] = (totals[date] ?? 0) + hour.usage_kwh
+    }
+    const dailyUsage = Object.entries(totals).map(([date, kwh]) => ({
       date,
-      totalUsageKwh: parseFloat(totalUsage.toFixed(2))
+      totalUsageKwh: Number(kwh.toFixed(2)),
     }))
 
-    const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY')
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret is missing!")
+    const apiKey = Deno.env.get("GEMINI_API_KEY")
+    if (!apiKey) throw new Error("The GEMINI_API_KEY secret is missing")
 
-    // 3. Call Gemini with summarized data
-    const MODEL_ID = "gemini-3-flash-preview" // Recommended faster model
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent?key=${GEMINI_API_KEY}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
+    const prompt = `You are an energy expert analyzer.
+Today's date: ${new Date().toISOString().split("T")[0]}.
+Current Meter Balance: ${meter.balance_kwh} kWh.
+Daily Usage Summary (last 7 days): ${JSON.stringify(dailyUsage)}.
+
+Tasks:
+1. Calculate the daily burn rate based on the summarized daily totals.
+2. Using the current balance of ${meter.balance_kwh} kWh, predict exactly when it will hit zero.
+3. Write a human-like forecast sentence (e.g., "At your current rate of 2.1 kWh/day, your credit is expected to last until Friday evening, Dec 27").
+4. Provide 3 specific, actionable saving tips based on the observed daily usage patterns.
+
+Return ONLY a raw JSON object with this exact structure:
+{"forecastDate": "string", "peakUsageDescription": "string", "suggestions": ["string"]}`
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
+        }),
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `You are an energy expert analyzer.
-                      Current Meter Balance: ${balanceKwh} kWh.
-                      Daily Usage Summary (last 7 days): ${JSON.stringify(summarizedLogs)}.
-
-                      Tasks:
-                      1. Calculate the daily burn rate based on the summarized daily totals.
-                      2. Using the current balance of ${balanceKwh} kWh, predict exactly when it will hit zero.
-                      3. Write a human-like forecast sentence (e.g., "At your current rate of 2.1 kWh/day, your credit is expected to last until Friday evening, Dec 27").
-                      4. Provide 3 specific, actionable saving tips based on the observed daily usage patterns.
-
-                      Return ONLY a raw JSON object with this exact structure:
-                      {"forecastDate": "string", "peakUsageDescription": "string", "suggestions": ["string"]}`
-                }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.7
-        }
-      })
-    })
-
+    )
     const result = await response.json()
+    const text = result.candidates?.[0]?.content?.parts?.[0]?.text
+    if (!text) throw new Error(`Gemini returned no answer: ${JSON.stringify(result.error ?? result)}`)
 
-    if (result.error) {
-      return new Response(JSON.stringify({
-        error: "Gemini API Error",
-        details: result.error.message
-      }), { status: 500, headers: { "Content-Type": "application/json" } })
-    }
-
-    if (!result.candidates || !result.candidates[0]) {
-      return new Response(JSON.stringify({
-        error: "Gemini Error",
-        details: "No response generated"
-      }), { status: 500, headers: { "Content-Type": "application/json" } })
-    }
-
-    let aiText = result.candidates[0].content.parts[0].text
-    // Strip markdown JSON blocks if AI includes them
-    aiText = aiText.replace(/```json|```/g, "").trim()
-
-    return new Response(aiText, { headers: { "Content-Type": "application/json" } })
-
+    // Gemini sometimes wraps JSON in a Markdown code block
+    return json(JSON.parse(text.replace(/```json|```/g, "").trim()))
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" }
-    })
+    // The details stay in the function's logs
+    console.error(error)
+    return json({ error: "Couldn't get insights" }, 500)
   }
 })

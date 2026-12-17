@@ -15,16 +15,12 @@ data class Profile(
 
 @Serializable
 data class UserSettings(
-    @SerialName("user_id")
-    val userId: String,
     @SerialName("notifications_enabled")
     val notificationsEnabled: Boolean = false,
     @SerialName("alert_threshold")
     val alertThreshold: Float = 10f,
     @SerialName("backup_enabled")
-    val backupEnabled: Boolean = false,
-    @SerialName("updated_at")
-    val updatedAt: String? = null
+    val backupEnabled: Boolean = false
 )
 
 @Serializable
@@ -33,9 +29,7 @@ data class DeviceToken(
     val userId: String,
     @SerialName("fcm_token")
     val fcmToken: String,
-    val platform: String,
-    @SerialName("created_at")
-    val createdAt: String? = null
+    val platform: String
 )
 
 @Serializable
@@ -53,6 +47,15 @@ data class Meter(
     val balanceGhs: Double = 0.0,
     @SerialName("created_at")
     val createdAt: String? = null
+)
+
+/** The fields a user fills in; the database sets the rest. */
+@Serializable
+data class NewMeter(
+    val name: String,
+    @SerialName("meter_number")
+    val meterNumber: String,
+    val type: String
 )
 
 @Serializable
@@ -79,4 +82,14 @@ data class UsageLog(
     val usageKwh: Double,
     @SerialName("logged_at")
     val loggedAt: String? = null
+)
+
+@Serializable
+data class AIInsightRequest(val meterId: String)
+
+@Serializable
+data class AIInsightResponse(
+    val forecastDate: String,
+    val peakUsageDescription: String,
+    val suggestions: List<String>
 )
