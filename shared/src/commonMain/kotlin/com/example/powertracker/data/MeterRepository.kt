@@ -126,12 +126,17 @@ object MeterRepository {
         }.decodeList()
     }
 
-    /** Asks the AI for a forecast and saving tips. This can take up to a minute. */
-    suspend fun getInsights(meterId: String): AIInsightResponse =
+    /**
+     * Gets when the credit will run out and asks the AI for saving tips. This can take up to a
+     * minute.
+     *
+     * @param timeZone the user's IANA time zone ID, so the forecast names their day and time
+     */
+    suspend fun getInsights(meterId: String, timeZone: String): AIInsightResponse =
         supabase.functions.invoke("get-ai-insights") {
             contentType(ContentType.Application.Json)
             timeout { requestTimeoutMillis = 60_000 }
-            setBody(AIInsightRequest(meterId))
+            setBody(AIInsightRequest(meterId, timeZone))
         }.body()
 
     private suspend fun <T> allPages(fetch: suspend (LongRange) -> List<T>): List<T> {

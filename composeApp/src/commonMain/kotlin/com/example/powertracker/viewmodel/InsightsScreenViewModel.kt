@@ -165,7 +165,7 @@ class InsightsScreenViewModel: ViewModel() {
 
     private suspend fun fetchAIAnalysis(meterId: String) {
         try {
-            val aiData = MeterRepository.getInsights(meterId)
+            val aiData = MeterRepository.getInsights(meterId, TimeZone.currentSystemDefault().id)
             aiForecast.value = aiData.forecastDate
             
             recommendations.addAll(aiData.suggestions)

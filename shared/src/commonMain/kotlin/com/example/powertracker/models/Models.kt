@@ -84,8 +84,9 @@ data class UsageLog(
     val loggedAt: String? = null
 )
 
+/** @param timeZone an IANA ID such as Africa/Accra, for the forecast's dates */
 @Serializable
-data class AIInsightRequest(val meterId: String)
+data class AIInsightRequest(val meterId: String, val timeZone: String)
 
 @Serializable
 data class AIInsightResponse(
