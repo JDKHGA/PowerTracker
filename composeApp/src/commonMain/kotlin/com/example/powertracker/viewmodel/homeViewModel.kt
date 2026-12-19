@@ -19,7 +19,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
@@ -203,13 +202,12 @@ class HomeViewModel : ViewModel() {
     private fun updateTodayUsage(usage: List<UsageLog>) {
         val timeZone = TimeZone.currentSystemDefault()
         val now = Instant.fromEpochMilliseconds(getCurrentEpochMillis()).toLocalDateTime(timeZone)
-        val todayStart = now.date.atStartOfDayIn(timeZone)
 
         val hourlyUsage = FloatArray(24)
         usage.forEach { hour ->
-            val time = hour.loggedAt?.let(Instant::parse) ?: return@forEach
-            if (time >= todayStart) {
-                hourlyUsage[time.toLocalDateTime(timeZone).hour] += hour.usageKwh.toFloat()
+            val time = hour.loggedAt?.let(Instant::parse)?.toLocalDateTime(timeZone) ?: return@forEach
+            if (time.date >= now.date) {
+                hourlyUsage[time.hour] += hour.usageKwh.toFloat()
             }
         }
 
